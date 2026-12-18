@@ -1,0 +1,217 @@
+# Ablation scales and variants for scripts/ablate.py (see guides/cluster.md).
+#
+# A variant is a named set of config overrides in --set syntax (dotted keys). Each variant runs
+# the full pipeline: VAE -> image U-Net -> video U-Net -> synthetic set -> EF regressor on real +
+# synthetic data (one run per regressor seed) -> EF fidelity of the synthetic set. Stages whose
+# settings match another variant's are shared, so e.g. all `blocks` variants reuse the baseline's
+# VAE and image U-Net. A `baseline` variant (no overrides) and a real-data-only regressor
+# reference are always included.
+#
+# Variants should only change the generator (vae / image_unet / video_unet / sample settings).
+# Regressor settings belong in a scale's `overrides`, so every variant and the real-only
+# reference are trained the same way.
+
+baseline_description: default configuration (configs/default.yaml)
+baseline_overrides: {}          # applied to every variant at every scale
+
+scales:
+  # Local end-to-end test on the fake dataset with configs/tiny.yaml (see guides/cluster.md).
+  smoke:
+    generator_seeds: [0]
+    regressor_seeds: [0, 1]
+    sample: {n: 4, batch_size: 2, seconds: 3.0}
+    separability: true
+    hours: {real: 1, vae: 1, image: 1, video: 1, sample: 1, downstream: 1}
+
+  # First run on Delta: checks the environment and every stage end to end in about an hour each,
+  # and gives step times to calibrate the hours below (elapsed_min in each stage's log.jsonl).
+  pilot:
+    generator_seeds: [0]
+    regressor_seeds: [0]
+    overrides:
+      vae.steps: 1000
+      vae.save_every: 500
+      vae.log_every: 50
+      vae.scale_batches: 10
+      image_unet.steps: 1000
+      image_unet.save_every: 500
+      image_unet.sample_every: 500
+      image_unet.log_every: 50
+      video_unet.steps: 300
+      video_unet.save_every: 100
+      video_unet.sample_every: 300
+      video_unet.log_every: 10
+      regressor.steps: 450                 # one validation per 450 steps, as at the small and large
+      regressor.eval_every: 450            # scales, so the measured cost per step carries over
+      separability.steps: 200
+    sample: {n: 64, batch_size: 16}
+    separability: true
+    hours: {real: 1, vae: 1, image: 1, video: 2, sample: 1, downstream: 1.5}
+
+  # Screening scale: ~1/5 of the full training budgets, 3 regressor seeds. Hours are estimates
+  # for one A40; recalibrate them after the pilot. A stage that times out resumes from its last
+  # checkpoint when `submit` is run again.
+  small:
+    generator_seeds: [0]
+    regressor_seeds: [0, 1, 2]
+    overrides:
+      vae.steps: 20000
+      vae.save_every: 5000
+      image_unet.steps: 40000
+      image_unet.save_every: 5000
+      image_unet.sample_every: 10000
+      video_unet.steps: 20000
+      video_unet.save_every: 2000
+      video_unet.sample_every: 5000
+      regressor.steps: 4500
+      regressor.eval_every: 450
+      separability.steps: 1000
+    sample: {n: 1000, batch_size: 16}
+    separability: false
+    hours: {real: 2.5, vae: 1.5, image: 3, video: 9, sample: 3, downstream: 2.5}
+
+  # Confirmation at half the full budgets, 5 regressor seeds: the fallback when `large` does not fit
+  # the remaining allocation (check with `ablate.py estimate`). Still 2.5x the small scale, so it
+  # tests whether small-scale rankings hold as training grows.
+  medium:
+    generator_seeds: [0]
+    regressor_seeds: [0, 1, 2, 3, 4]
+    overrides:
+      vae.steps: 50000
+      vae.save_every: 5000
+      image_unet.steps: 100000
+      image_unet.save_every: 5000
+      image_unet.sample_every: 20000
+      video_unet.steps: 50000
+      video_unet.save_every: 2000
+      video_unet.sample_every: 10000
+      regressor.steps: 9000
+      regressor.eval_every: 900
+      separability.steps: 1000
+    sample: {n: 2500, batch_size: 16}
+    separability: true
+    hours: {real: 13, vae: 8, image: 15, video: 48, sample: 8, downstream: 18}
+
+  # Confirmation scale: full budgets from configs/default.yaml, 5 regressor seeds. Use it for the
+  # baseline and the best small-scale variants only (select with --variants). The video stage
+  # needs more than the 48 h Slurm limit: run `submit` again after it times out to continue.
+  large:
+    generator_seeds: [0]
+    regressor_seeds: [0, 1, 2, 3, 4]
+    sample: {n: 5000, batch_size: 16}
+    separability: true
+    hours: {real: 16, vae: 8, image: 24, video: 48, sample: 12, downstream: 20}
+
+studies:
+  # VAE reconstruction losses. Each variant trains its own VAE, so every stage after it runs too.
+  loss:
+    variants:
+      loss_l1_only:
+        description: L1 + KL only (no SSIM, GDL or Dice)
+        overrides: {vae.loss.ssim: 0.0, vae.loss.gdl: 0.0, vae.loss.dice: 0.0}
+      loss_no_ssim:
+        description: without SSIM
+        overrides: {vae.loss.ssim: 0.0}
+      loss_no_gdl:
+        description: without the gradient difference loss
+        overrides: {vae.loss.gdl: 0.0}
+      loss_gdl_quarter:
+        description: GDL weight 0.25 instead of 0.5
+        overrides: {vae.loss.gdl: 0.25}
+      loss_no_dice:
+        description: without Dice on the LV-mask head (mask head untrained)
+        overrides: {vae.loss.dice: 0.0}
+      loss_dice_bce:
+        description: Dice + BCE (0.2 each) on the LV-mask head
+        overrides: {vae.loss.bce: 0.2}
+      loss_fan:
+        description: L1/SSIM/GDL weighted by the ultrasound fan (0.1 outside)
+        overrides: {vae.loss.fan_mask: true}
+      loss_perceptual:
+        description: + VGG16 perceptual loss, weight 0.25
+        overrides: {vae.loss.perceptual: 0.25}
+      loss_kl_1e-5:
+        description: KL weight 1e-5 (10x weaker)
+        overrides: {vae.loss.kl: 1.0e-5}
+      loss_kl_1e-3:
+        description: KL weight 1e-3 (10x stronger)
+        overrides: {vae.loss.kl: 1.0e-3}
+
+  # Diffusion training choices. These share the baseline VAE.
+  diffusion:
+    variants:
+      diff_mask_context:
+        description: known context frames left out of the video diffusion loss
+        overrides: {video_unet.mask_context_loss: true}
+      diff_no_min_snr:
+        description: plain v-MSE without min-SNR weighting (image and video U-Net)
+        overrides: {image_unet.diffusion.min_snr_gamma: null}
+      diff_aux_x0:
+        description: + compound loss on decoded x0 for the image U-Net (weight 0.1)
+        overrides: {image_unet.aux_x0.weight: 0.1}
+      diff_no_ctx_noise:
+        description: no noise augmentation of the known context frames
+        overrides: {video_unet.cond_aug.max_t: 0, video_unet.cond_aug.sample_t: 0}
+
+  # Video U-Net blocks. These share the baseline VAE and image U-Net.
+  blocks:
+    variants:
+      blk_replicate:
+        description: TemporalConv with replicate padding at clip ends
+        overrides: {video_unet.blocks.temporal_padding: replicate}
+      blk_mid_temporal:
+        description: temporal layers in the second middle block too
+        overrides: {video_unet.blocks.mid_temporal: true}
+      blk_rope:
+        description: rotary (relative) frame positions in temporal attention
+        overrides: {video_unet.blocks.temporal_pos: rope}
+      blk_no_pos:
+        description: no frame-position encoding in temporal attention
+        overrides: {video_unet.blocks.temporal_pos: none}
+      blk_ffn:
+        description: feed-forward layer after temporal attention
+        overrides: {video_unet.blocks.temporal_ffn: true}
+      blk_tattn_low:
+        description: temporal attention only at 14x14 and 7x7
+        overrides: {video_unet.temporal_attn_levels: [1, 2]}
+      blk_lora0:
+        description: frozen spatial layers without LoRA
+        overrides: {video_unet.lora.rank: 0}
+      blk_lora32:
+        description: LoRA rank 32 instead of 16
+        overrides: {video_unet.lora.rank: 32, video_unet.lora.alpha: 32.0}
+
+  # Image U-Net blocks. These share the baseline VAE; the video U-Net inherits the layout.
+  image_blocks:
+    variants:
+      img_attn_all:
+        description: spatial attention at all three levels (adds 28x28)
+        overrides: {image_unet.model.attn_levels: [0, 1, 2]}
+      img_num_res3:
+        description: 3 ResBlocks per level instead of 2
+        overrides: {image_unet.model.num_res: 3}
+      img_no_dropout:
+        description: no dropout in the image U-Net
+        overrides: {image_unet.model.dropout: 0.0}
+
+  # Sampling settings. Only the sampling stage's key changes, so these reuse the trained generators:
+  # just sampling and the regressors run (about 1.8 GPU-hours per generator at small scale).
+  sampling:
+    variants:
+      samp_guid_1.5:
+        description: classifier-free guidance 1.5 instead of 2.0 at sampling (image and video U-Net)
+        overrides: {sample.image_guidance: 1.5, sample.video_guidance: 1.5}
+
+  # Combinations. Edit these after the small-scale studies: list the best variants from each
+  # study under `combine` (their overrides are merged, later entries winning).
+  combined:
+    variants:
+      combo_a:
+        description: example combination; replace with the best loss + block variants
+        combine: [loss_dice_bce, blk_replicate, blk_rope]
+      combo_b:
+        description: example combination; replace with the best loss + block variants
+        combine: [loss_fan, blk_replicate, blk_mid_temporal, diff_mask_context]
+      nosnr_guid_1.5:
+        description: diff_no_min_snr sampled with guidance 1.5 (reuses its trained generators)
+        combine: [diff_no_min_snr, samp_guid_1.5]

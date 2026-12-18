@@ -1,0 +1,5 @@
+# Shell and Slurm scripts run on Linux clusters: always LF line endings
+*.sh text eol=lf
+*.sbatch text eol=lf
+* text=auto eol=lf
+*.png binary

@@ -1,0 +1,11 @@
+# Direct versions for local CPU validation on Python 3.12.8.
+# Install instead of requirements.txt, separately from the EchoXFlow toolkit.
+torch==2.14.0
+torchvision==0.29.0
+numpy==2.4.3
+pandas==3.0.1
+opencv-python-headless==5.1.0.95
+PyYAML==6.0.3
+tqdm==4.70.1
+pytest==9.2.0
+Pillow==13.0.0

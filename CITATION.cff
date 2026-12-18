@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "Please cite the accompanying research manuscript when referring to this software."
+type: software
+title: "Dual U-Net Latent Diffusion for Echocardiogram Video Synthesis: 25 Ablations and Multiscale Evaluation"
+authors:
+  - family-names: "Tisdale"
+    given-names: "Karsten"
+  - family-names: "Han"
+    given-names: "Hyoil"
+  - family-names: "Javadi"
+    given-names: "Elahe"
+  - family-names: "Paramatmuni"
+    given-names: "Ram"
+  - family-names: "Wattanakit"
+    given-names: "Keattiyoat"
+  - family-names: "Mungee"
+    given-names: "Sudhir"
+  - family-names: "Bastidas"
+    given-names: "Leonela"
+keywords:
+  - echocardiography
+  - diffusion models
+  - ejection fraction

@@ -1,0 +1,70 @@
+# Tiny config for the CPU smoke test (tests/smoke_test.py). Not for real training.
+seed: 0
+amp: false
+output_dir: /tmp/echo_smoke
+data: {root: /tmp/fake_echonet, cache_dir: null, metadata: null, image_size: 112, num_workers: 0, max_videos: null}
+video: {num_frames: 16, clip_seconds: 2.0, context_frames: 4, sample_seconds: 3.0, min_cycles: 1}
+vae:
+  out: "{output_dir}/vae"
+  model: {in_ch: 1, ch: 16, ch_mult: [1, 2, 2], num_res: 1, z_ch: 4, mask_head: true}
+  loss: {l1: 1.0, ssim: 0.5, gdl: 0.5, dice: 0.2, kl: 1.0e-4}
+  mask_prob: 0.5
+  batch_size: 4
+  lr: 2.0e-4
+  steps: 4
+  log_every: 1
+  save_every: 2
+  scale_batches: 2
+image_unet:
+  out: "{output_dir}/image_unet"
+  vae_ckpt: "{output_dir}/vae/vae.pt"
+  model: {ch: 32, ch_mult: [1, 2], num_res: 1, attn_levels: [1], heads: 2, dropout: 0.0}
+  diffusion: {T: 1000, schedule: cosine, prediction: v, min_snr_gamma: 5.0}
+  p_uncond: 0.1
+  aux_x0: {weight: 0.1, max_t: 1000, l1: 1.0, ssim: 0.5, gdl: 0.5, dice: 0.2, mask_prob: 0.5}
+  batch_size: 4
+  lr: 1.0e-4
+  steps: 3
+  ema: 0.999
+  log_every: 1
+  save_every: 3
+  sample_every: 3
+  sample_steps: 4
+  guidance_scale: 2.0
+video_unet:
+  out: "{output_dir}/video_unet"
+  vae_ckpt: "{output_dir}/vae/vae.pt"
+  image_ckpt: "{output_dir}/image_unet/image_unet.pt"
+  temporal_attn_levels: [1]
+  lora: {rank: 4, alpha: 4.0, dropout: 0.0}
+  train_conv_in: true
+  gradient_checkpointing: true
+  p_uncond: 0.1
+  p_extend: 0.5
+  cond_aug: {max_t: 250, sample_t: 100}
+  batch_size: 2
+  grad_accum: 2
+  lr: 1.0e-4
+  steps: 2
+  ema: 0.99
+  encode_chunk: 16
+  log_every: 1
+  save_every: 2
+  sample_every: 2
+  sample_steps: 3
+  guidance_scale: 2.0
+sample: {steps: 3, eta: 0.0, image_guidance: 2.0, video_guidance: 2.0}
+regressor:
+  out: "{output_dir}/ef_regressor"
+  num_frames: 8
+  clip_seconds: 0.8
+  pretrained: false
+  batch_size: 2
+  steps: 4
+  eval_every: 2
+  synthetic_fraction: 0.5
+  augment: {noise_std: 0.05, gain: 0.1, blur_prob: 0.3}
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+  test_clips: 2
+separability: {steps: 4, holdout: 0.25}

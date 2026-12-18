@@ -1,0 +1,26 @@
+# Site settings for scripts/ablate.py on NCSA Delta. Copy to delta/site.yaml (git-ignored) and
+# replace every <...>. Find your account with the `accounts` command on a login node.
+# Paths are used literally (no $VARIABLES).
+
+output_root: /work/hdd/<project>/<user>/echo_ablation          # all stage outputs, plan.json, results
+repo: /u/<user>/echo_diffusion                                  # this repository on Delta
+data_root: /work/hdd/<project>/<user>/EchoNet-Dynamic           # FileList.csv, VolumeTracings.csv, Videos/
+cache_dir: /work/hdd/<project>/<user>/echonet_cache             # from delta/preprocess.sbatch (null = decode AVIs)
+metadata: /work/hdd/<project>/<user>/echonet_cache/metadata.csv
+num_workers: 14                                                 # data-loader workers (16 CPUs per job)
+python: python                                                  # resolved after env_script
+env_script: /u/<user>/echo_diffusion/delta/env.sh               # sourced at the start of every job
+bash: bash                                                      # only used by run-local
+
+# Partition charge factors (Delta docs): gpuA40x4 0.5, gpuA100x4 1.0, gpuA40x4-preempt 0.25,
+# gpuA100x4-preempt 0.5. Used only for the cost estimate printed by `plan`.
+charge_factor: 0.5
+
+slurm:
+  account: <project>-delta-gpu
+  partition: gpuA40x4          # 48 GB A40s, half the charge of gpuA100x4; all stages fit on one GPU
+  cpus_per_task: 16
+  mem: 60G
+  gpus_per_node: 1
+  gpu_bind: true               # --gpu-bind=closest
+  extra: []

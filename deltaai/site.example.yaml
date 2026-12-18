@@ -1,0 +1,33 @@
+# Site settings for scripts/ablate.py on NCSA DeltaAI (GH200 nodes, ARM CPUs). Copy to
+# deltaai/site.yaml (git-ignored) and replace every <...>. `accounts` on a login node shows your
+# account (<code>-dtai-gh) and the local project code used in /work paths. Paths are literal.
+
+output_root: /work/hdd/<code>/<user>/echo_ablation             # stage outputs, plan.json, results
+repo: /u/<user>/echo_diffusion                                  # this repository on DeltaAI
+data_root: /work/hdd/<code>/<user>/EchoNet-Dynamic             # FileList.csv, VolumeTracings.csv, Videos/
+cache_dir: /work/nvme/<code>/<user>/echonet_cache              # frame cache (deltaai/preprocess.sbatch), random reads
+metadata: /work/nvme/<code>/<user>/echonet_cache/metadata.csv
+num_workers: 24                                                 # data-loader workers (32 CPUs per job)
+python: python                                                  # resolved after env_script
+env_script: /u/<user>/echo_diffusion/deltaai/env.sh            # sourced at the start of every job
+bash: bash                                                      # only used by run-local
+
+# Billing: 1 SU = one GH200 for one hour on ghx4 (charge factor 1.0). A job is billed for as many
+# GH200s as its CPU or memory request needs (72 cores / 110 GB each), so keep cpus_per_task <= 72
+# and mem <= ~100G to pay for one.
+charge_factor: 1.0
+
+# The time limits in ablation/studies.yaml were written for A40s. GH200s are several times faster;
+# 0.5 keeps the limits generous until the pilot calibrates them (`ablate.py estimate`). Requested
+# time matters on DeltaAI: jobs whose limits exceed the allocation's balance wait in
+# QOSGrpBillingMinutes, so replace this with calibrated hours after the pilot.
+hours_factor: 0.5
+
+slurm:
+  account: <code>-dtai-gh
+  partition: ghx4
+  cpus_per_task: 32
+  mem: 96G
+  gpus_per_node: 1
+  gpu_bind: true               # --gpu-bind=closest
+  extra: []

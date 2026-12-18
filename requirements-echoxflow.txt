@@ -1,0 +1,8 @@
+# Optional EchoXFlow pilot only. Use a separate Python 3.13 environment with Git.
+# Direct package inventory from the pilot environment, not a transitive lock.
+echoxflow @ git+https://github.com/Ahus-AIM/EchoXFlow.git@e0af26af6e7b6fed17611a04966cdf18f877a23a
+huggingface_hub==2.5.0
+numpy==2.5.5
+opencv-python==5.1.0.95
+pandas==3.1.1
+zarr==3.4.2

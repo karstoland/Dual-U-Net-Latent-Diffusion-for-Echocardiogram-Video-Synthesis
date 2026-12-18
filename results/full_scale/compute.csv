@@ -1,0 +1,10 @@
+Stage,Work,Time limit (h),Projected (GPU-hours),Measured (GPU-hours)
+VAE,"100,000 steps",4,1.34,"1.34, 1.46"
+Image U-Net,"200,000 steps",12,3.94,3.80–4.36
+Video U-Net,"100,000 steps",24,13.87,13.87–14.15
+Sampling,5000 videos of 4 s,6,3.85,3.75–3.79
+Real-only regressors,"5 × 13,500 steps",8,2.50,2.47
+Real-subset regressors (5000 videos),"5 × 13,500 steps",8,2.50,2.47
+Synthetic-only regressors,"5 × 13,500 steps",10,2.50,2.48–2.50
+"Mixed regressors, EF fidelity, real-vs-synthetic test","5 × 13,500 + 2000 steps",10,–,2.54–2.57
+VAE reconstruction check (one VAE),"10 × 13,500 steps",10,–,5.34

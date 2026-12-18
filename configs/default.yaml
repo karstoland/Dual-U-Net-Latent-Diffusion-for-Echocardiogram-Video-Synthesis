@@ -1,0 +1,119 @@
+# Default configuration. Override any entry from the command line, e.g.
+#   python scripts/train_vae.py --set data.cache_dir=/data/echonet_cache vae.batch_size=16
+seed: 0
+amp: true                          # bf16 autocast on supported GPUs
+output_dir: runs                   # checkpoints, samples, synthetic datasets; set it in configs/local.yaml
+                                   # to keep outputs outside a synced folder (e.g. OneDrive)
+
+data:
+  root: EchoNet-Dynamic            # relative to the repo root; contains FileList.csv, VolumeTracings.csv, Videos/
+  cache_dir: null                  # set to the output dir of scripts/preprocess.py (much faster loading)
+  metadata: null                   # <cache_dir>/metadata.csv: per-video heart-rate estimates (optional)
+  image_size: 112
+  num_workers: 8
+  max_videos: null                 # cap videos per split for quick experiments
+
+video:
+  num_frames: 40                   # frames per training clip / generated chunk
+  clip_seconds: 2.0                # 40 frames over 2 s = 20 fps; 97% of EchoNet videos are >= 2 s
+  context_frames: 8                # frames a chunk is conditioned on when a video is extended
+  sample_seconds: 4.0              # generated video length: 3 beats at >= 45 bpm (chunks of 40 + 32 + ...)
+  min_cycles: 3                    # heartbeat target for generated videos (sample.py / evaluate_synthetic.py)
+
+vae:
+  out: "{output_dir}/vae"
+  model: {in_ch: 1, ch: 64, ch_mult: [1, 2, 4], num_res: 2, z_ch: 4, mask_head: true}   # 112 -> 28x28x4
+  # Weight 0 switches a term off. bce: mask-head BCE (with dice). perceptual: VGG16 feature loss
+  # (downloads ImageNet weights once). fan_mask: weight L1/SSIM/GDL by an estimated ultrasound-fan
+  # mask, with fan_outside as the weight outside the fan.
+  loss: {l1: 1.0, ssim: 0.5, gdl: 0.5, dice: 0.2, kl: 1.0e-4, bce: 0.0, perceptual: 0.0,
+         fan_mask: false, fan_outside: 0.1}
+  mask_prob: 0.3                   # fraction of samples drawn from traced ED/ES frames (for Dice)
+  batch_size: 32
+  lr: 2.0e-4
+  steps: 100000
+  log_every: 100
+  save_every: 5000
+  scale_batches: 50                # batches used to calibrate latent_scale at the end
+
+image_unet:
+  out: "{output_dir}/image_unet"
+  vae_ckpt: "{output_dir}/vae/vae.pt"
+  model: {ch: 128, ch_mult: [1, 2, 2], num_res: 2, attn_levels: [1, 2], heads: 4, dropout: 0.1}
+  diffusion: {T: 1000, schedule: cosine, prediction: v, min_snr_gamma: 5.0}
+  p_uncond: 0.1                    # EF dropout for classifier-free guidance
+  # Optional: compound loss on decoded x0 predictions at low noise levels (t < max_t).
+  # Off by default; turn on (e.g. weight 0.1) to test whether it sharpens structure.
+  aux_x0: {weight: 0.0, max_t: 200, l1: 1.0, ssim: 0.5, gdl: 0.5, dice: 0.0, mask_prob: 0.3}
+  batch_size: 64
+  lr: 1.0e-4
+  steps: 200000
+  ema: 0.9999
+  log_every: 100
+  save_every: 5000
+  sample_every: 5000
+  sample_steps: 50
+  guidance_scale: 2.0
+
+video_unet:
+  out: "{output_dir}/video_unet"
+  vae_ckpt: "{output_dir}/vae/vae.pt"
+  image_ckpt: "{output_dir}/image_unet/image_unet.pt"
+  temporal_attn_levels: [0, 1, 2]
+  lora: {rank: 16, alpha: 16.0, dropout: 0.0}    # rank 0 = freeze spatial layers without LoRA
+  train_conv_in: true
+  # 16 clips in one pass (no accumulation, no checkpointing): the same gradient as 2 x 8 accumulated,
+  # but much better GPU use. A training step needs < 16 GiB of activations (measured in float32 on
+  # CPU, an upper bound for bf16 on GPU). On a small GPU, set batch_size 2, grad_accum 8 and
+  # gradient_checkpointing true instead.
+  gradient_checkpointing: false
+  p_uncond: 0.1
+  p_extend: 0.5                    # fraction of clips trained as extensions (context_frames known) vs starts (1 frame)
+  mask_context_loss: false         # true: leave the known context frames out of the diffusion loss
+  # Temporal block options (defaults = original architecture): temporal_padding zeros|replicate,
+  # temporal_pos sinusoidal|rope|none, temporal_ffn adds a feed-forward layer to temporal attention,
+  # mid_temporal adds temporal layers to the second middle block.
+  blocks: {temporal_padding: zeros, temporal_pos: sinusoidal, temporal_ffn: false, mid_temporal: false}
+  # Noise augmentation of the known frames: noised to a random timestep in [0, max_t] during training,
+  # and to sample_t at sampling time (cosine schedule: t=100 -> noise std ~0.17, t=250 -> ~0.39).
+  # Raise sample_t if long videos drift; lower it if chunk boundaries jump.
+  cond_aug: {max_t: 250, sample_t: 100}
+  batch_size: 16
+  grad_accum: 1
+  lr: 1.0e-4
+  steps: 100000
+  ema: 0.999
+  encode_chunk: 128
+  log_every: 50
+  save_every: 2000
+  sample_every: 2000
+  sample_steps: 50
+  guidance_scale: 2.0
+
+sample:
+  steps: 50
+  eta: 0.0
+  image_guidance: 2.0
+  video_guidance: 2.0
+
+regressor:
+  out: "{output_dir}/ef_regressor"
+  num_frames: 32
+  clip_seconds: 2.0                # 32 frames over 2 s = 16 fps, same for real and synthetic
+  pretrained: true                 # Kinetics-400 weights
+  batch_size: 16
+  steps: 13500                     # same for every run; ~30 passes over the 7,245 real TRAIN videos when real-only
+  eval_every: 450                  # validation (and best-checkpoint) interval in steps
+  synthetic_fraction: 0.3          # share of every batch from synthetic data when mixing (0.3 x 16 -> 5 clips)
+  # Same random gain / blur / noise on real and synthetic training clips, to hide low-level cues that
+  # separate them. Off by default; try {noise_std: 0.05, gain: 0.1, blur_prob: 0.3} if
+  # real_vs_synthetic.py finds them easy to tell apart (applies to every run, including real_only).
+  augment: null
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+  test_clips: 4                    # clips averaged per video at val/test time
+
+# Real-vs-synthetic classifier (scripts/real_vs_synthetic.py), same clips and model as the regressor.
+separability:
+  steps: 2000
+  holdout: 0.2                     # fraction of synthetic videos held out for the test

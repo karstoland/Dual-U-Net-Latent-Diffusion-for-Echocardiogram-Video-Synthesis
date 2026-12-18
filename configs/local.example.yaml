@@ -1,0 +1,6 @@
+# Copy to configs/local.yaml. Replace each example with your private absolute path.
+output_dir: /private/echo-study/runs
+data:
+  root: /private/echo-study/EchoNet-Dynamic
+  cache_dir: /private/echo-study/cache
+  metadata: /private/echo-study/cache/metadata.csv
