@@ -50,9 +50,9 @@ A variational autoencoder learns a compact representation of grayscale frames an
 | Ablations and reconstruction | `ablation/studies.yaml`, `scripts/ablate.py`, `scripts/vae_recon_check.py` |
 | Feasibility and prospective tests | `scripts/echoxflow_pilot.py`, `scripts/augment_check.py` |
 
-![Image and video U-Nets during training, sampling and clip assembly](figures/figure1.png)
+![Image and video U-Nets during training, sampling and clip assembly](figures/figure1-v2.png)
 
-![Screening, follow-up experiments and six types of evaluation](figures/figure2.png)
+![Screening, follow-up experiments and six types of evaluation](figures/figure2-v2.png)
 
 ## Data and rights
 
